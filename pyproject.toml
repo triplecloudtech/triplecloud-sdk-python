@@ -1,0 +1,71 @@
+[project]
+name = "triplecloud-sdk"
+version = "0.1.0"
+description = "The TripleCloud SDK for Python: config bundles, studies and the agent runtime."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = [
+    "cryptography>=44",
+    "protobuf>=7.35.1,<8",
+]
+
+[dependency-groups]
+dev = [
+    "grpcio-tools==1.86.0",
+    "mypy>=1.18",
+    "pytest>=8.4",
+    "ruff>=0.14",
+    "types-protobuf>=6.30",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/triplecloud"]
+
+# The commit of triplecloudtech/triplecloud-sdk-rust whose `proto/` and `test-vectors/` this
+# repository vendors; `scripts/check_vendored.py` compares both trees with it.
+[tool.triplecloud.vendored]
+repository = "triplecloudtech/triplecloud-sdk-rust"
+commit = "fad040841be56967b0421c06682218e0947a39cd"
+paths = ["proto", "test-vectors"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+extend-exclude = ["src/triplecloud/agent_config"]
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "COM812",  # conflicts with the formatter
+    "CPY001",  # the license is the repository's LICENSE file, not a header per file
+    "D105",    # a dunder method's contract is Python's own
+    "D205",    # a summary may wrap over lines when the contract needs them
+    "D203",    # D211 is used instead
+    "D213",    # D212 is used instead
+    "EM102",   # a structured error takes its fields (a JSON Pointer), not a message
+    "D401",    # a docstring states what a function returns or is, not a command
+    "ISC001",  # conflicts with the formatter
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "D", "PLR2004", "INP001", "ANN401"]
+"scripts/**" = ["INP001", "T201", "S310"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests", "scripts"]
+exclude = ["src/triplecloud/agent_config/"]
+
+[[tool.mypy.overrides]]
+module = ["triplecloud.agent_config.*"]
+ignore_errors = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "-ra"]
