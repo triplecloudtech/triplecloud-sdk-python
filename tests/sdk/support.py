@@ -366,9 +366,9 @@ class Spans:
 
     def __init__(self) -> None:
         self.exporter = InMemorySpanExporter()
-        provider = TracerProvider()
-        provider.add_span_processor(SimpleSpanProcessor(self.exporter))
-        self._tracer = provider.get_tracer("test")
+        self.provider = TracerProvider()
+        self.provider.add_span_processor(SimpleSpanProcessor(self.exporter))
+        self._tracer = self.provider.get_tracer("test")
 
     def run_in_span(self, name: str, body: Callable[[], Any]) -> Any:
         """Run `body` inside a span named `name` that is current while it runs."""
