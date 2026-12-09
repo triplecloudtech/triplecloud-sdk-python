@@ -1,12 +1,56 @@
-"""The TripleCloud agent runtime: verifying the bundles a replica is delivered and rebuilding them
-from deltas, the port of the Rust SDK's `triplecloud-sdk` crate.
+"""The TripleCloud agent runtime, the port of the Rust SDK's `triplecloud-sdk` crate: it keeps an
+agent replica on the current signed config bundle of its environment and serves each LLM call the
+config that bundle decides.
+
+Decisions themselves are `triplecloud.evaluator`'s; this package brings bundles in, checks them,
+and applies them. Each concern is a module, as in the Rust crate: `delivery`, `parameters`,
+`trace`, `runtime`, `pool`, `limits`, `guards`, `telemetry`, `verification` and `delta`. The
+entry points are re-exported here.
 """
 
+from triplecloud.sdk.delivery import BundleDelivery, DeliveryOptions, DeliveryStatus, HeldBundle
 from triplecloud.sdk.delta import (
     BundleDeltaError,
     CopyOutsideBaseError,
     EmptyEditError,
     apply_bundle_delta,
+)
+from triplecloud.sdk.guards import Guard, Usage
+from triplecloud.sdk.limits import CapacityGrant, LimitKind, RateLimitedError
+from triplecloud.sdk.parameters import (
+    DeclarationError,
+    DefaultReason,
+    DefaultSource,
+    OverrideSource,
+    Parameter,
+    ParameterSet,
+    ParameterValue,
+    ToolDecision,
+    ToolMode,
+)
+from triplecloud.sdk.pool import (
+    EndpointAnswered,
+    EndpointFailed,
+    EndpointOutcome,
+    NoEndpointAvailableError,
+    PoolError,
+    QuotaReport,
+)
+from triplecloud.sdk.runtime import Runtime, RuntimeOptions
+from triplecloud.sdk.telemetry import EvaluationResult
+from triplecloud.sdk.trace import (
+    TICKET_BAGGAGE_KEY,
+    CallDecision,
+    CallRefusedError,
+    GuardTrippedError,
+    RetryBudgetSpentError,
+    RetryDeniedError,
+    RetryGuardTrippedError,
+    SequenceExhaustedError,
+    TicketPropagation,
+    TraceId,
+    TraceIdentity,
+    TraceScope,
 )
 from triplecloud.sdk.verification import (
     BUNDLE_SIGNING_CONTEXT,
@@ -31,23 +75,62 @@ from triplecloud.sdk.verification import (
 
 __all__ = [
     "BUNDLE_SIGNING_CONTEXT",
+    "TICKET_BAGGAGE_KEY",
+    "BundleDelivery",
     "BundleDeltaError",
     "BundleVerificationError",
+    "CallDecision",
+    "CallRefusedError",
+    "CapacityGrant",
     "CopyOutsideBaseError",
+    "DeclarationError",
+    "DefaultReason",
+    "DefaultSource",
+    "DeliveryOptions",
+    "DeliveryStatus",
     "EmptyEditError",
+    "EndpointAnswered",
+    "EndpointFailed",
+    "EndpointOutcome",
+    "EvaluationResult",
     "ExpiredBundleError",
+    "Guard",
+    "GuardTrippedError",
+    "HeldBundle",
     "InvalidSignatureError",
     "InvalidSigningKeyError",
     "KeyNoLongerValidError",
+    "LimitKind",
     "MalformedEnvelopeError",
     "MalformedSigningKeyListError",
+    "NoEndpointAvailableError",
     "OtherWorkspaceError",
+    "OverrideSource",
+    "Parameter",
+    "ParameterSet",
+    "ParameterValue",
+    "PoolError",
     "PublicSigningKey",
+    "QuotaReport",
+    "RateLimitedError",
+    "RetryBudgetSpentError",
+    "RetryDeniedError",
+    "RetryGuardTrippedError",
+    "Runtime",
+    "RuntimeOptions",
     "SdkTooOldError",
+    "SequenceExhaustedError",
     "SigningKeyList",
     "SigningKeyListError",
+    "TicketPropagation",
+    "ToolDecision",
+    "ToolMode",
+    "TraceId",
+    "TraceIdentity",
+    "TraceScope",
     "UnknownKeyError",
     "UnknownSigningAlgorithmError",
+    "Usage",
     "VerifiedBundle",
     "apply_bundle_delta",
     "signing_input",

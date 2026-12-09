@@ -8,15 +8,21 @@ license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = [
     "cryptography>=44",
+    "httpx>=0.28",
+    "opentelemetry-api>=1.46",
     "protobuf>=7.35.1,<8",
+    "pydantic>=2.11",
 ]
 
 [dependency-groups]
 dev = [
     "grpcio-tools==1.86.0",
+    "jsonschema>=4.25",
     "mypy>=1.18",
+    "opentelemetry-sdk>=1.46",
     "pytest>=8.4",
     "ruff>=0.14",
+    "types-jsonschema>=4.26.0.20261006",
     "types-protobuf>=6.30",
 ]
 
