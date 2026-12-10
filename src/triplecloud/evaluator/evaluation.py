@@ -101,6 +101,12 @@ class StudyDecision:
             return self.arm is not None
         return self.reason is AssignmentReason.ARM_GONE
 
+    def is_study_parameter(self, parameter: str) -> bool:
+        """Whether some arm of the study overrides `parameter`, whatever arm the request is in:
+        what reading tells a request in the study from one outside it.
+        """
+        return any(parameter in arm.parameters for arm in self.study.arms)
+
 
 @dataclass(frozen=True)
 class EvaluatedConfig:
