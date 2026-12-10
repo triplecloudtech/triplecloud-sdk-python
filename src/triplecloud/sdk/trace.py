@@ -30,6 +30,7 @@ from triplecloud.evaluator import (
     EvaluatedConfig,
     NotInBundle,
     RequestContext,
+    StudyUnit,
     TicketInput,
 )
 from triplecloud.sdk.guards import Guard
@@ -265,8 +266,9 @@ class _ScopeState:
     ticket: str | None
     is_killed: bool = False
     next_call_sequence: int = 0
-    exposed: set[tuple[str, str]] = dataclasses.field(default_factory=set)
-    """The (config, study) pairs the trace has recorded an exposure for."""
+    exposed: set[tuple[str, str, int | None]] = dataclasses.field(default_factory=set)
+    """The (config, study, call) the trace has recorded an exposure for. The call sequence is
+    set only for a request-unit study, whose every call is a unit of its own."""
     cost_usd: float = 0.0
     """What the trace's calls cost so far, in US dollars, from the usage they reported."""
 
@@ -368,10 +370,9 @@ class TraceScope:
             set_span_attributes({attributes.GUARD_TRIPPED: tripped.value})
             raise GuardTrippedError(tripped)
         # The exposure of a study that sets the guards, once the call is sure to begin and
-        # outside the lock `_expose` takes. A defaulted guard is not recorded: every call reads
-        # it, so the event would only repeat what the call's own reads record.
-        if isinstance(guard_value.source, OverrideSource):
-            call.record_read(guards.name, guard_value.source)
+        # outside the lock `expose` takes. A defaulted guard is not recorded as defaulted: every
+        # call reads it, so the event would only repeat what the call's own reads record.
+        call.expose_studies_of(guards.name)
         return call
 
     def _find_tripped_guard(
@@ -427,15 +428,16 @@ class TraceScope:
             state.is_killed = True
 
     def expose(self, call: CallDecision, study: StudyDecision) -> None:
-        """Record the exposure of `study` of `call`'s config unless the trace already has. The
-        hashed unit is left out when the call does not know the unit's id: a ticket can keep a
-        unit the call was not given.
+        """Record the exposure of `study` of `call`'s config unless the trace already has, or,
+        for a request-unit study, unless this call already has. The hashed unit is left out when
+        the call does not know the unit's id: a ticket can keep a unit the call was not given.
         """
         held = call.bundle
         if study.arm is None or study.unit is None or held is None:
             return
+        call_sequence = call.call_sequence if study.unit is StudyUnit.LLM_REQUEST else None
         with self._lock:
-            key = (call.config, study.study_name)
+            key = (call.config, study.study_name, call_sequence)
             if key in self._state.exposed:
                 return
             self._state.exposed.add(key)
@@ -540,8 +542,9 @@ class CallDecision:
         """The value of `parameter` for this call; in safe mode the default with
         `DefaultReason.NO_DECISION`.
 
-        An override from an arm the call is in records the exposure of that arm's study on the
-        current span, the first time in the trace. A default served because the bundle does not
+        Reading a parameter that any arm of a study overrides, from a call in an arm of it,
+        records the exposure of the call's arm on the current span: once per trace, or once per
+        call for a request-unit study. A default served because the bundle does not
         hold the config, its document is refused, or the override does not read into the
         declared type is recorded on the current span as a `tc.parameter.defaulted` event with
         the reason.
@@ -552,17 +555,8 @@ class CallDecision:
 
     def record_read(self, parameter: str, source: OverrideSource | DefaultSource) -> None:
         """Record what reading `parameter` served, as `read` describes."""
-        if isinstance(source, OverrideSource):
-            if not isinstance(self._served, EvaluatedConfig):
-                return
-            for study in self._served.studies:
-                is_in_arm = study.reason in (
-                    AssignmentReason.ASSIGNED,
-                    AssignmentReason.FROM_TICKET,
-                )
-                if is_in_arm and study.arm is not None and parameter in study.arm.parameters:
-                    self._scope.expose(self, study)
-        elif source.reason in (
+        self.expose_studies_of(parameter)
+        if isinstance(source, DefaultSource) and source.reason in (
             DefaultReason.NOT_IN_BUNDLE,
             DefaultReason.INVALID_DOCUMENT,
             DefaultReason.OVERRIDE_MISMATCH,
@@ -575,6 +569,18 @@ class CallDecision:
                     attributes.PARAMETER_REASON: source.reason.value,
                 },
             )
+
+    def expose_studies_of(self, parameter: str) -> None:
+        """Record the exposure of every study the call is in an arm of that `parameter` belongs
+        to, whatever its own arm serves: a baseline arm that overrides nothing is exposed as its
+        study's other arms are, so the study's arms can be compared.
+        """
+        if not isinstance(self._served, EvaluatedConfig):
+            return
+        for study in self._served.studies:
+            is_in_arm = study.reason in (AssignmentReason.ASSIGNED, AssignmentReason.FROM_TICKET)
+            if is_in_arm and study.is_study_parameter(parameter):
+                self._scope.expose(self, study)
 
     def stamp_span(self) -> None:
         """Stamp the current span, the span of this LLM call, with what the call was served:

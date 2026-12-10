@@ -29,6 +29,7 @@ from tests.sdk.support import (
     payload,
     read_now,
 )
+from triplecloud.evaluator import EvaluatedConfig
 from triplecloud.sdk import (
     EvaluationResult,
     Parameter,
@@ -74,7 +75,7 @@ def service() -> Iterator[StubDelivery]:
     stub.stop()
 
 
-def test_an_arm_is_exposed_once_per_trace_on_the_first_read_of_a_parameter_it_overrides(
+def test_an_arm_is_exposed_once_per_trace_and_a_per_call_arm_once_per_call(
     service: StubDelivery,
 ) -> None:
     runtime = Runtime(service.start_delivery())
@@ -118,9 +119,50 @@ def test_an_arm_is_exposed_once_per_trace_on_the_first_read_of_a_parameter_it_ov
         assert exposure[attributes.BUNDLE_SERIAL] == 5
         # The raw unit id never leaves the process.
         assert all("session-4" not in str(value) for value in exposure.values())
-    # The second call of the trace exposes nothing again, the per-call study included: the
-    # exposure is once per trace, config and study.
-    assert events_named(spans.finished("second"), "feature_flag.evaluation") == []
+    # The second call is a unit of its own for the per-call study, so it is exposed again; the
+    # session study is exposed once per trace.
+    second_exposures = events_named(spans.finished("second"), "feature_flag.evaluation")
+    assert len(second_exposures) == 1
+    assert second_exposures[0][attributes.FEATURE_FLAG_KEY] == "support-agent/per-call"
+    assert second_exposures[0][attributes.FEATURE_FLAG_CONTEXT_ID] != FIRST_CALL_CONTEXT_ID
+
+
+def test_a_call_in_a_baseline_arm_that_overrides_nothing_is_exposed() -> None:
+    # `control` holds all slots but the last, so the session lands in it.
+    document = """{
+        "parameters": {"tone": "long"},
+        "studies": [
+            {"name": "tone", "unit": "session", "layer": "writer", "salt": "tone-v1",
+             "fallback": {"exclude": true},
+             "arms": [
+                {"name": "control", "slots": [0, 9999], "parameters": {}},
+                {"name": "short", "slots": [9999, 10000], "parameters": {"tone": "short"}}
+             ]}
+        ]
+    }"""
+    stub = StubDelivery(key_list_body(SIGNER))
+    stub.script([full(SIGNER.sign(payload(5, document)), "e5")])
+    try:
+        runtime = Runtime(stub.start_delivery())
+        spans = Spans()
+        scope = runtime.join_trace(TraceIdentity(TRACE_ID, session_id="session-4"))
+
+        def call() -> None:
+            decision = scope.begin_call(CONFIG)
+            served = decision.served
+            assert isinstance(served, EvaluatedConfig)
+            assert served.studies[0].arm_name == "control"
+            assert decision.read(Parameter("tone", str, "")).value == "long"
+            decision.read(Parameter("unrelated", int, 0))
+
+        spans.run_in_span("call", call)
+    finally:
+        stub.stop()
+
+    exposures = events_named(spans.finished("call"), "feature_flag.evaluation")
+    assert len(exposures) == 1
+    assert exposures[0][attributes.FEATURE_FLAG_VARIANT] == "control"
+    assert exposures[0][attributes.FEATURE_FLAG_CONTEXT_ID] == SESSION_4_CONTEXT_ID
 
 
 def test_an_arm_kept_by_the_session_ticket_is_exposed_as_from_ticket(
